@@ -8,7 +8,7 @@ import { LanguageDropdown } from "../gui/LanguageDropdown"
 import { DropDownSelector, DropDownSelectorAttrs } from "../../../ui/base/DropDownSelector"
 import { DropDownSelectorNew, DropDownSelectorNewAttrs } from "../../../ui/base/DropDownSelectorNew"
 import { Icons } from "../../../ui/base/icons/Icons"
-import { ThemeId, themeOptions, ThemePreference } from "../../../ui/theme"
+import { ThemeId, theme, themeOptions, ThemePreference } from "../../../ui/theme"
 import { lang } from "../../../ui/utils/LanguageViewModel"
 import { EntityUpdateData, isUpdateForTypeRef } from "../../../platform-kit/instance-pipeline/utils/EntityUpdateUtils"
 import { getHourCycle } from "../../../entities/tutanota/Utils"
@@ -17,6 +17,8 @@ import { deviceConfig } from "../misc/DeviceConfig"
 import { idToElementId } from "@tutao/meta"
 import { ClientDetectorSingleton } from "../../../platform-kit/app-env/boot/ClientDetector"
 import { availableIANATimeZones } from "../calendar/TimeZoneData"
+import { DateTime } from "luxon"
+import { getTimeZoneGmtOffset, getTimeZoneName, getTimeZoneOffsetLongName } from "../../calendar-app/calendar/gui/DateTimeTextFormatterUtils"
 
 function getSupportedTimeZone(timeZone: string | null | undefined): string | null {
 	if (timeZone == null) return null
@@ -25,6 +27,10 @@ function getSupportedTimeZone(timeZone: string | null | undefined): string | nul
 	} catch {
 		return null
 	}
+}
+
+function createTimeZoneOffsetLine(dateTime: DateTime, timeZone: string): string {
+	return `${getTimeZoneOffsetLongName(dateTime, timeZone)} (${getTimeZoneGmtOffset(dateTime, timeZone)})`
 }
 
 export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
@@ -58,73 +64,60 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 			},
 		}
 
-		const now = new Date()
+		return m(".fill-absolute.scroll.plr-24.pb-48", [
+			m("#devicesettings.h4.mt-32", lang.get("settingsForDevice_label")),
+			m("#language", m(LanguageDropdown, { variant: "TextField", deviceConfig })),
+			this._renderThemeSelector(),
+			m("#mailtimezone", this._renderMailTimeZoneSelector()),
+			m("hr.border-radius.mt-32", {
+				style: {
+					border: "none",
+					borderTop: `1px solid ${theme.outline_variant}`,
+					margin: "0",
+				},
+			}),
+			m("#usersettings.h4.mt-32", lang.get("userSettings_label")),
+			m("#hourformat", m(DropDownSelector, hourFormatDropDownAttrs)),
+		])
+	}
+
+	private _renderMailTimeZoneSelector(): Children {
+		const now = DateTime.now()
 		const selectedMailTimeZone = getSupportedTimeZone(deviceConfig.getMailTimeZone())
 		const systemTimeZone = getSupportedTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "UTC"
-		const matchingTimeZones = [
-			...new Set(
-				availableIANATimeZones
-					.map(getSupportedTimeZone)
-					.filter((timeZone): timeZone is string => timeZone != null && timeZone !== "UTC" && timeZone !== systemTimeZone),
-			),
-		].sort()
-		if (systemTimeZone !== "UTC") matchingTimeZones.unshift(systemTimeZone)
-		if (selectedMailTimeZone && selectedMailTimeZone !== "UTC" && !matchingTimeZones.includes(selectedMailTimeZone)) {
-			matchingTimeZones.unshift(selectedMailTimeZone)
-		}
+
 		const mailTimeZoneDropDownAttrs: DropDownSelectorNewAttrs<string | null> = {
+			label: "mailTimeZone_label",
+			helpLabel: () => lang.get("mailTimeZoneDescription_msg"),
 			items: [
 				{
 					name: lang.get("mailTimeZoneSystemDefault_label"),
 					value: null,
 					icon: Icons.GlobeOutline,
-					secondaryTextLine: systemTimeZone.replaceAll("_", " "),
+					secondaryTextLine: createTimeZoneOffsetLine(now, systemTimeZone),
 				},
-				{
-					name: "UTC",
-					value: "UTC",
+				...availableIANATimeZones.map((timeZone) => ({
+					name: getTimeZoneName(timeZone),
+					value: timeZone,
 					icon: Icons.GlobeOutline,
-				},
-				...matchingTimeZones.map((timeZone) => {
-					const offsetName =
-						new Intl.DateTimeFormat(lang.languageTag, { timeZone, timeZoneName: "long" })
-							.formatToParts(now)
-							.find((part) => part.type === "timeZoneName")?.value ?? "Time zone"
-					const offset =
-						new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
-							.formatToParts(now)
-							.find((part) => part.type === "timeZoneName")
-							?.value.replace(/^GMT/, "UTC") ?? "UTC"
-					return {
-						name: `${timeZone.replaceAll("_", " ")} (UTC${offset})`,
-						value: timeZone,
-						icon: Icons.GlobeOutline,
-						secondaryTextLine: offsetName,
-					}
-				}),
+					secondaryTextLine: createTimeZoneOffsetLine(now, timeZone),
+				})),
 			],
 			selectedValue: selectedMailTimeZone,
-			selectedValueDisplay: selectedMailTimeZone == null ? lang.get("mailTimeZoneSystemDefault_label") : selectedMailTimeZone.replaceAll("_", " "),
+			selectedValueDisplay:
+				selectedMailTimeZone == null ? lang.get("mailTimeZoneSystemDefault_label") : getTimeZoneName(selectedMailTimeZone),
+			icon: {
+				icon: Icons.GlobeOutline,
+				color: theme.on_surface_variant,
+			},
 			selectionChangedHandler: (value) => {
 				deviceConfig.setMailTimeZone(value == null ? null : getSupportedTimeZone(value))
+				m.redraw()
 			},
 			dropdownWidth: 420,
-			doShowBorder: true,
-			style: { background: "transparent" },
 		}
 
-		return m(".fill-absolute.scroll.plr-24.pb-48", [
-			m("#devicesettings.h4.mt-32", lang.get("settingsForDevice_label")),
-			m("#language", m(LanguageDropdown, { variant: "TextField", deviceConfig })),
-			this._renderThemeSelector(),
-			m("#mailtimezone", [
-				m(".small.i.mt-16", lang.get("mailTimeZone_label")),
-				m(DropDownSelectorNew, { ...mailTimeZoneDropDownAttrs, class: "mt-4" }),
-				m(".small.mt-8", lang.get("mailTimeZoneDescription_msg")),
-			]),
-			m("#usersettings.h4.mt-32", lang.get("userSettings_label")),
-			m("#hourformat", m(DropDownSelector, hourFormatDropDownAttrs)),
-		])
+		return m(DropDownSelectorNew, mailTimeZoneDropDownAttrs)
 	}
 
 	_renderThemeSelector(): Children {
