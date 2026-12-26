@@ -97,10 +97,7 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 				})),
 			],
 			selectedValue: selectedMailTimeZone,
-			selectedValueDisplay:
-				selectedMailTimeZone == null
-					? lang.get("mailTimeZoneSystemDefault_label")
-					: getTimeZoneName(selectedMailTimeZone),
+			selectedValueDisplay: selectedMailTimeZone == null ? lang.get("mailTimeZoneSystemDefault_label") : getTimeZoneName(selectedMailTimeZone),
 			selectionChangedHandler: (value) => {
 				deviceConfig.setMailTimeZone(value == null ? null : getSupportedTimeZone(value))
 				m.redraw()
