@@ -86,7 +86,6 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 
 		const mailTimeZoneDropDownAttrs: DropDownSelectorAttrs<string | null> = {
 			label: "mailTimeZone_label",
-			helpLabel: () => lang.get("mailTimeZoneDescription_msg"),
 			items: [
 				{
 					name: `${lang.get("mailTimeZoneSystemDefault_label")} — ${createTimeZoneOffsetLine(now, systemTimeZone)}`,
