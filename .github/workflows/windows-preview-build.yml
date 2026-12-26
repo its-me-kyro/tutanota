@@ -1,0 +1,125 @@
+name: Windows preview build
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: windows-preview-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  emscripten_version: 3.1.59
+
+jobs:
+  build-windows:
+    name: Build Windows desktop app
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 50
+
+      - name: Restore real RollupConfig + Windows isIn fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for c in $(git rev-list --max-count=40 HEAD); do
+            if git show "$c:buildSrc/RollupConfig.js" 2>/dev/null | head -1 | grep -q 'import path'; then
+              git show "$c:buildSrc/RollupConfig.js" > buildSrc/RollupConfig.js
+              echo "Restored RollupConfig.js from $c"
+              break
+            fi
+          done
+          head -2 buildSrc/RollupConfig.js
+          if grep -q PLACEHOLDER buildSrc/RollupConfig.js || ! grep -q 'import path' buildSrc/RollupConfig.js; then
+            echo "Failed to restore RollupConfig"
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("buildSrc/RollupConfig.js")
+          rc = p.read_text(encoding="utf-8")
+          before = rc
+          rc = rc.replace('moduleId.includes("libs/botd.mjs")', 'isIn("libs/botd.mjs")')
+          rc = rc.replace('moduleId.includes("libs/tensorflow.js")', 'isIn("libs/tensorflow.js")')
+          if rc == before:
+              if 'isIn("libs/botd.mjs")' not in rc:
+                  raise SystemExit("botd condition not found to patch")
+          p.write_text(rc, encoding="utf-8")
+          print("botd isIn:", 'isIn("libs/botd.mjs")' in rc)
+          print("tf isIn:", 'isIn("libs/tensorflow.js")' in rc)
+          print("still has getModuleInfo(moduleId):", "getModuleInfo(moduleId)" in rc)
+          PY
+
+      - name: Windows wasm path separators
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("buildSrc/buildWasm.js")
+          text = p.read_text(encoding="utf-8")
+          before = text
+          for name in ["liboqs.wasm", "liboqs_include", "argon2.wasm"]:
+              needle = f'path.join(resolvedBuildDir, "{name}")'
+              replacement = f'{needle}.replaceAll("\\\\", "/")'
+              if needle not in text:
+                  # already patched or different source
+                  continue
+              if replacement not in text:
+                  text = text.replace(needle, replacement)
+          if text == before and ".replaceAll" not in text:
+              # try single-backslash form in source file
+              text2 = before
+              for name in ["liboqs.wasm", "liboqs_include", "argon2.wasm"]:
+                  needle = f'path.join(resolvedBuildDir, "{name}")'
+                  if needle in text2 and ".replaceAll" not in text2[text2.find(needle):text2.find(needle)+80]:
+                      text2 = text2.replace(needle, needle + '.replaceAll("\\", "/")', 1)
+              text = text2
+          p.write_text(text, encoding="utf-8")
+          print("patched buildWasm.js")
+          PY
+
+      - uses: ./.github/shared/setup
+
+      - uses: ./.github/shared/setup-rust
+
+      - uses: ./.github/shared/setup-emscripten
+        with:
+          emscripten-version: ${{ env.emscripten_version }}
+
+      - name: Build mimimi native module
+        shell: pwsh
+        working-directory: src/app-kit/mimimi
+        run: |
+          npm ci
+          node make --release
+
+      - name: Build crypto-primitives wasm
+        shell: pwsh
+        working-directory: src/platform-kit/crypto
+        run: |
+          New-Item -ItemType Directory -Force -Path "../../../build" | Out-Null
+          node make ../../../build
+
+      - name: Link Windows Runtime library for notifications
+        shell: pwsh
+        run: |
+          $bindingPath = "node_modules/@indutny/simple-windows-notifications/binding.gyp"
+          if (Test-Path $bindingPath) {
+            $binding = Get-Content $bindingPath -Raw
+            $binding = $binding.Replace('"msvs_settings": {', '"msvs_settings": { "VCLinkerTool": { "AdditionalDependencies": ["windowsapp.lib"] },')
+            Set-Content -Path $bindingPath -Value $binding -NoNewline
+          }
+
+      - name: Build unsigned Windows desktop app
+        run: node desktop prod --platform win --custom-desktop-release --unpacked --disable-minify
+
+      - name: Upload Windows desktop build
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutanota-windows-timezone-preview
+          path: artifacts/desktop/**
+          if-no-files-found: error
+          retention-days: 7
