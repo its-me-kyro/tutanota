@@ -6,9 +6,7 @@ import { locator } from "../api/main/CommonLocator"
 import * as restError from "@tutao/rest-client/error"
 import { LanguageDropdown } from "../gui/LanguageDropdown"
 import { DropDownSelector, DropDownSelectorAttrs } from "../../../ui/base/DropDownSelector"
-import { DropDownSelectorNew, DropDownSelectorNewAttrs } from "../../../ui/base/DropDownSelectorNew"
-import { Icons } from "../../../ui/base/icons/Icons"
-import { ThemeId, theme, themeOptions, ThemePreference } from "../../../ui/theme"
+import { theme, themeOptions, ThemeId, ThemePreference } from "../../../ui/theme"
 import { lang } from "../../../ui/utils/LanguageViewModel"
 import { EntityUpdateData, isUpdateForTypeRef } from "../../../platform-kit/instance-pipeline/utils/EntityUpdateUtils"
 import { getHourCycle } from "../../../entities/tutanota/Utils"
@@ -86,30 +84,26 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 		const selectedMailTimeZone = getSupportedTimeZone(deviceConfig.getMailTimeZone())
 		const systemTimeZone = getSupportedTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "UTC"
 
-		const mailTimeZoneDropDownAttrs: DropDownSelectorNewAttrs<string | null> = {
+		// Use DropDownSelector (same as Language / Theme) so the closed control matches
+		// the underline TextField style under "Settings for this device".
+		const mailTimeZoneDropDownAttrs: DropDownSelectorAttrs<string | null> = {
 			label: "mailTimeZone_label",
 			helpLabel: () => lang.get("mailTimeZoneDescription_msg"),
 			items: [
 				{
-					name: lang.get("mailTimeZoneSystemDefault_label"),
+					name: `${lang.get("mailTimeZoneSystemDefault_label")} — ${createTimeZoneOffsetLine(now, systemTimeZone)}`,
 					value: null,
-					icon: Icons.GlobeOutline,
-					secondaryTextLine: createTimeZoneOffsetLine(now, systemTimeZone),
 				},
 				...availableIANATimeZones.map((timeZone) => ({
-					name: getTimeZoneName(timeZone),
+					name: `${getTimeZoneName(timeZone)} — ${createTimeZoneOffsetLine(now, timeZone)}`,
 					value: timeZone,
-					icon: Icons.GlobeOutline,
-					secondaryTextLine: createTimeZoneOffsetLine(now, timeZone),
 				})),
 			],
 			selectedValue: selectedMailTimeZone,
 			selectedValueDisplay:
-				selectedMailTimeZone == null ? lang.get("mailTimeZoneSystemDefault_label") : getTimeZoneName(selectedMailTimeZone),
-			icon: {
-				icon: Icons.GlobeOutline,
-				color: theme.on_surface_variant,
-			},
+				selectedMailTimeZone == null
+					? lang.get("mailTimeZoneSystemDefault_label")
+					: getTimeZoneName(selectedMailTimeZone),
 			selectionChangedHandler: (value) => {
 				deviceConfig.setMailTimeZone(value == null ? null : getSupportedTimeZone(value))
 				m.redraw()
@@ -117,7 +111,7 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 			dropdownWidth: 420,
 		}
 
-		return m(DropDownSelectorNew, mailTimeZoneDropDownAttrs)
+		return m(DropDownSelector, mailTimeZoneDropDownAttrs)
 	}
 
 	_renderThemeSelector(): Children {
