@@ -84,8 +84,6 @@ export class AppearanceSettingsViewer implements UpdatableSettingsViewer {
 		const selectedMailTimeZone = getSupportedTimeZone(deviceConfig.getMailTimeZone())
 		const systemTimeZone = getSupportedTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "UTC"
 
-		// Use DropDownSelector (same as Language / Theme) so the closed control matches
-		// the underline TextField style under "Settings for this device".
 		const mailTimeZoneDropDownAttrs: DropDownSelectorAttrs<string | null> = {
 			label: "mailTimeZone_label",
 			helpLabel: () => lang.get("mailTimeZoneDescription_msg"),
